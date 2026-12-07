@@ -117,6 +117,34 @@ Rebuild the image for a clean start, or copy this repo into the VM and run:
 sudo nixos-rebuild switch --flake .#vpnvm
 ```
 
+## Porting to x86_64 (not implemented)
+
+The repo currently builds and runs `aarch64-linux` only. To build and run an `x86_64-linux` guest on an
+x86_64 host (Linux, or an Intel Mac), make these changes in order. Do not run the x86 guest on an Apple
+Silicon Mac: QEMU would emulate the whole CPU with no acceleration, and the desktop would be very slow.
+
+1. **`hardware.nix`**: remove the hardcoded `nixpkgs.hostPlatform = "aarch64-linux";` and let the flake's
+   `system` set it. The virtio modules and systemd-boot UEFI setup already work on x86.
+2. **NetExtender tarball**: download `NetExtender-linux-amd64-<version>.tar.gz` from SonicWall into the repo and
+   `git add` it. Same layout as the arm64 archive; check with `file netextender/nxcli` (must say `x86-64`).
+3. **`pkgs/netextender.nix`**: pick the tarball by `stdenv.hostPlatform.system` (arm64 file or amd64 file),
+   and add `x86_64-linux` to `meta.platforms`. `autoPatchelfHook` handles the different loader.
+4. **`flake.nix`**: build for both systems. Use a small `forAllSystems` over
+   `[ "aarch64-linux" "x86_64-linux" ]` to produce `nixosConfigurations.vpnvm-<arch>` and
+   `packages.<system>.image`. Then build with:
+   ```
+   nix build .#packages.x86_64-linux.image
+   ```
+5. **Builder**: an x86_64 Linux host builds natively, so no builder is needed. An Intel Mac needs the same
+   builder setup as above, but for `x86_64-linux`.
+6. **`run-vm.sh`**: pick the arch from `uname -m` and use these QEMU settings for x86:
+   - `qemu-system-x86_64` with `-machine q35`
+   - OVMF firmware from `pkgs.OVMF.fd`, passed with `-bios`
+   - `-accel kvm` on Linux, or `-accel hvf` on an Intel Mac
+   - `-display gtk` on Linux (`cocoa` stays for macOS)
+7. **Verify**: boot it, then check autologin into XFCE, Firefox, `systemctl status NEService`, and idle RAM
+   (`free -m`). The aarch64 numbers above (about 560 MB free of 2 GB) were measured on arm64 and may differ.
+
 ## Known issues
 
 - The `nix run` builder creates `keys/` and `nixos.qcow2` in the directory it is started from; start it from `~/.linux-builder`.
