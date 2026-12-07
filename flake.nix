@@ -13,6 +13,7 @@
         modules = [
           ./hardware.nix
           ./configuration.nix
+          ./modules/netextender.nix
         ];
       };
 

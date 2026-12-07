@@ -1,7 +1,30 @@
 # vpnvm: low-resource NixOS XFCE VM for SonicWall VPN
 
-aarch64 NixOS guest for Apple Silicon Macs, run with QEMU from Nix. XFCE, Firefox, NetworkManager.
-NetExtender is added in phase 2 (see below). Idle RAM is about 560 MB free of 2 GB.
+aarch64 NixOS guest for Apple Silicon Macs, run with QEMU from Nix. XFCE, Firefox, NetworkManager,
+and the SonicWall NetExtender client (packaged from the vendor tarball). Idle RAM is about 560 MB free of 2 GB
+(measured before NetExtender was added).
+
+## Layout
+
+| File | Purpose |
+|------|---------|
+| `flake.nix` | Inputs (nixpkgs 25.05), `nixosConfigurations.vpnvm`, `packages.aarch64-linux.image` |
+| `hardware.nix` | UEFI boot, virtio modules, qemu guest agent |
+| `configuration.nix` | XFCE + LightDM autologin, user `vpn`, low-resource tuning |
+| `modules/netextender.nix` | NEService systemd unit, `/usr/local/netextender` link, `tun`/`wireguard` modules |
+| `pkgs/netextender.nix` | Packages the vendor tarball with `autoPatchelfHook` |
+| `NetExtender-linux-arm64-10.3.6-39.tar.gz` | Vendor download (see below) |
+| `run-vm.sh` | Boots the image with QEMU from Nix |
+
+## NetExtender tarball
+
+The tarball is a login-gated SonicWall download, committed to the repo so the flake can see it
+(a flake only sees git-tracked files; `git add` it after downloading).
+
+- Use the **ARM TGZ 64-Bit** build: `NetExtender-linux-arm64-<version>.tar.gz`.
+- Caveat: the SonicWall site served the **amd64** build for the ARM link. Check the download with
+  `tar -xzf` into an empty directory and `file netextender/nxcli`; it must say `ARM aarch64`, not `x86-64`.
+- To upgrade, drop in the new tarball and update `version` and `src` in `pkgs/netextender.nix`.
 
 ## One-time: aarch64-linux builder on the Mac
 
@@ -45,6 +68,7 @@ The Mac cannot build Linux derivations itself. Run a builder VM and point Nix at
 ## Build the image
 
 Do not pass `--system`: the flake pins `aarch64-linux`, and the flag would make Nix try to build locally.
+New files must be `git add`ed first (flakes only see tracked files).
 
 ```
 nix flake check
@@ -60,12 +84,22 @@ bash run-vm.sh
 ```
 
 - First run copies `result/*.qcow2` to `vpnvm.qcow2` (a writable copy).
+- After rebuilding the image, `rm vpnvm.qcow2` so the new one is copied. Changes made inside the VM are lost.
 - QEMU comes from Nix (`nixpkgs#qemu`), with HVF acceleration, 2 CPUs, 2 GB RAM.
 - Override with `VM_MEM=3072 VM_CPUS=4 bash run-vm.sh`.
 - LightDM autologs in as `vpn`, password `vpn`. Run `passwd` after the first login.
 - SSH: `ssh -p 2222 vpn@localhost` (key-only; add a key in `configuration.nix` first).
 - The mouse is captured by the QEMU window; release it with `Ctrl+Option+G`.
 - No clipboard sharing or auto-resize (those need SPICE, not available in the plain QEMU window).
+
+## Connect to the VPN
+
+Inside the VM:
+
+- GUI: launch **SonicWall NetExtender** from the XFCE menu, or run `NetExtender`.
+- CLI: `nxcli` (run `nxcli --help` for the options; it talks to the `NEService` systemd unit).
+- Check the service with `systemctl status NEService` and `journalctl -u NEService`.
+- Enter the server, domain, and credentials from your SonicWall admin.
 
 ## Update the VM from inside
 
@@ -79,8 +113,7 @@ sudo nixos-rebuild switch --flake .#vpnvm
 
 - Nix on the Mac prints SSL warnings for `cache.nixos.org` (unknown local CA, probably a proxy).
   Builds still work, slower. Fix by setting `ssl-cert-file = /path/to/ca-bundle.pem` in `/etc/nix/nix.conf`.
-- The `nix run` builder creates `keys/` and `nixos.qcow2` in the directory it is started from.
-
-## Phase 2: NetExtender (not done)
-
-Needs the SonicWall aarch64 `.tgz` (login-gated download). Will be packaged in `pkgs/netextender.nix`.
+- The `nix run` builder creates `keys/` and `nixos.qcow2` in the directory it is started from; start it from `~/.linux-builder`.
+- `/usr/local/netextender` is a symlink into the read-only Nix store. It works for connecting; anything the
+  vendor tools try to write there (for example the built-in upgrader) fails.
+- The default password `vpn` and the key-only SSH setup are placeholders; change them before exposing the VM.
