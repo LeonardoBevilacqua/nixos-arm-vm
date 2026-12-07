@@ -26,9 +26,26 @@ The tarball is a login-gated SonicWall download, committed to the repo so the fl
   `tar -xzf` into an empty directory and `file netextender/nxcli`; it must say `ARM aarch64`, not `x86-64`.
 - To upgrade, drop in the new tarball and update `version` and `src` in `pkgs/netextender.nix`.
 
-## One-time: aarch64-linux builder on the Mac
+## One-time: aarch64-linux builder
 
-The Mac cannot build Linux derivations itself. Run a builder VM and point Nix at it.
+The image is an `aarch64-linux` build, so the host needs a way to build Linux derivations.
+Pick the section that matches your host.
+
+### Linux host
+
+- **aarch64 Linux**: nothing to set up; Nix builds natively.
+- **x86_64 NixOS**: emulate aarch64 with binfmt (builds are slow, since everything runs under QEMU user-mode):
+  ```nix
+  boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
+  ```
+  Then `sudo nixos-rebuild switch`. This also adds `aarch64-linux` to `extra-platforms`.
+- **x86_64 non-NixOS**: install `qemu-user-static` with its binfmt registration, add
+  `extra-platforms = aarch64-linux` to `/etc/nix/nix.conf`, and restart `nix-daemon`.
+- Alternative on any host: use a remote aarch64 machine through `builders` in `nix.conf`.
+
+### macOS host (workaround)
+
+macOS cannot build Linux derivations itself, so run a builder VM and point Nix at it.
 
 1. Start it from a separate directory, in its own terminal, and leave it running:
    ```
@@ -92,15 +109,6 @@ bash run-vm.sh
 - The mouse is captured by the QEMU window; release it with `Ctrl+Option+G`.
 - No clipboard sharing or auto-resize (those need SPICE, not available in the plain QEMU window).
 
-## Connect to the VPN
-
-Inside the VM:
-
-- GUI: launch **SonicWall NetExtender** from the XFCE menu, or run `NetExtender`.
-- CLI: `nxcli` (run `nxcli --help` for the options; it talks to the `NEService` systemd unit).
-- Check the service with `systemctl status NEService` and `journalctl -u NEService`.
-- Enter the server, domain, and credentials from your SonicWall admin.
-
 ## Update the VM from inside
 
 Rebuild the image for a clean start, or copy this repo into the VM and run:
@@ -111,8 +119,6 @@ sudo nixos-rebuild switch --flake .#vpnvm
 
 ## Known issues
 
-- Nix on the Mac prints SSL warnings for `cache.nixos.org` (unknown local CA, probably a proxy).
-  Builds still work, slower. Fix by setting `ssl-cert-file = /path/to/ca-bundle.pem` in `/etc/nix/nix.conf`.
 - The `nix run` builder creates `keys/` and `nixos.qcow2` in the directory it is started from; start it from `~/.linux-builder`.
 - `/usr/local/netextender` is a symlink into the read-only Nix store. It works for connecting; anything the
   vendor tools try to write there (for example the built-in upgrader) fails.
